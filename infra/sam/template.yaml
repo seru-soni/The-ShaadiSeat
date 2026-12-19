@@ -1,0 +1,53 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Minimal local AWS SAM application for ShaadiSeat seating-constraint validation.
+  Reuses shaadi_optimizer.validator and DynamoRepository without modifying the
+  existing FastAPI backend, React frontend, or OR-Tools solver.
+
+Parameters:
+  DynamoDbTableName:
+    Type: String
+    Default: shaadiseat-app
+  DynamoDbEndpointUrl:
+    Type: String
+    Default: ''
+    Description: Set to http://host.docker.internal:8000 for DynamoDB Local in Docker.
+  AwsRegionOverride:
+    Type: String
+    Default: ap-south-1
+
+Globals:
+  Function:
+    Timeout: 15
+    MemorySize: 256
+    Runtime: python3.13
+    Architectures:
+      - arm64
+
+Resources:
+  ValidateSeatingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handler.lambda_handler
+      Description: Validates a seating plan against hard constraints using DynamoDB Local or inline payloads.
+      Environment:
+        Variables:
+          DYNAMODB_TABLE_NAME: !Ref DynamoDbTableName
+          DYNAMODB_ENDPOINT_URL: !Ref DynamoDbEndpointUrl
+          AWS_REGION: !Ref AwsRegionOverride
+      Events:
+        ValidateSeatingApi:
+          Type: HttpApi
+          Properties:
+            Path: /validate-seating
+            Method: POST
+
+Outputs:
+  ValidateSeatingFunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt ValidateSeatingFunction.Arn
+  HttpApiUrl:
+    Description: Local/deployed HTTP API endpoint
+    Value: !Sub 'https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/validate-seating'

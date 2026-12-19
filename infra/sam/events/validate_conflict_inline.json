@@ -1,0 +1,38 @@
+{
+  "event_id": "evt-sam-demo",
+  "guests": [
+    {
+      "id": "g1",
+      "full_name": "Kavita Sharma",
+      "household_id": "hh-1",
+      "wheelchair_accessible": true
+    },
+    {
+      "id": "g2",
+      "full_name": "Vikram Mehta",
+      "household_id": "hh-2"
+    }
+  ],
+  "tables": [
+    {
+      "id": "t1",
+      "label": "Table 1 · Courtyard",
+      "capacity": 1,
+      "accessible_seats": 0,
+      "zones": ["draught_prone"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "r1",
+      "type": "must_separate",
+      "guest_ids": ["g1", "g2"],
+      "is_hard": true,
+      "reason": "Separate at reception"
+    }
+  ],
+  "assignments": [
+    { "guest_id": "g1", "table_id": "t1" },
+    { "guest_id": "g2", "table_id": "t1" }
+  ]
+}

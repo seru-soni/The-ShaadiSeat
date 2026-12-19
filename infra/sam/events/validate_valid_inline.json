@@ -1,0 +1,39 @@
+{
+  "event_id": "evt-sam-demo",
+  "guests": [
+    {
+      "id": "g1",
+      "full_name": "Kavita Sharma",
+      "household_id": "hh-1",
+      "wheelchair_accessible": true,
+      "requires_caregiver": true,
+      "caregiver_guest_id": "g2"
+    },
+    {
+      "id": "g2",
+      "full_name": "Rohan Sharma",
+      "household_id": "hh-1"
+    }
+  ],
+  "tables": [
+    {
+      "id": "t1",
+      "label": "Table 1 · Lotus",
+      "capacity": 4,
+      "accessible_seats": 2,
+      "zones": ["warm_sheltered", "wheelchair_accessible"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "r1",
+      "type": "require_warm",
+      "guest_ids": ["g1"],
+      "is_hard": true
+    }
+  ],
+  "assignments": [
+    { "guest_id": "g1", "table_id": "t1", "reasons": ["wheelchair_accessible"] },
+    { "guest_id": "g2", "table_id": "t1", "reasons": ["caregiver_paired"] }
+  ]
+}
