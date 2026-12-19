@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Info, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { isRemoteApiMode } from '../../config/env';
 import { useAssistant } from '../../context/AssistantContext';
 import { useAuth } from '../../context/AuthContext';
 import { useEvents } from '../../context/EventContext';
@@ -137,8 +138,17 @@ export const InfoAssistantDrawer: React.FC = () => {
           >
             <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
             <span>
-              <strong>Development Mock Mode:</strong> Responses read directly from the selected event
-              record. Live Amazon Bedrock AI integration is scheduled for Phase 7.
+              {isRemoteApiMode ? (
+                <>
+                  <strong>Database-Grounded Assistant:</strong> Answers come directly from live event
+                  and seating records (no external LLM).
+                </>
+              ) : (
+                <>
+                  <strong>Development Mock Mode:</strong> Responses read directly from the selected
+                  event record.
+                </>
+              )}
             </span>
           </div>
 

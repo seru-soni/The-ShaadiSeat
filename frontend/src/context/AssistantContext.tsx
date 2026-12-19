@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { isRemoteApiMode } from '../config/env';
+import { apiRequest } from '../services/apiClient';
 import type { ChatMessage, ComputedRsvpStats, SeatingPlan, UserRole, WeddingEvent } from '../types/domain';
 import type { PublishedSeatLookup } from '../services/seatingService';
 import { formatSeatingStatus } from '../utils/countdown';
@@ -197,6 +199,40 @@ export const AssistantProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         text: clean,
         timestamp,
       };
+      if (isRemoteApiMode) {
+        setMessages((prev) => [...prev, userMsg]);
+        void (async () => {
+          try {
+            const reply = await apiRequest<{ text: string; sourceNote: string }>('/assistant/query', {
+              method: 'POST',
+              body: JSON.stringify({ eventId: event?.id ?? '', question: clean }),
+            });
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `msg-a-${Date.now() + 1}`,
+                sender: 'assistant',
+                text: reply.text,
+                timestamp: nowLabel(),
+                sourceNote: reply.sourceNote,
+              },
+            ]);
+          } catch (err) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `msg-a-${Date.now() + 1}`,
+                sender: 'assistant',
+                text: err instanceof Error ? err.message : 'Unable to reach the assistant API right now.',
+                timestamp: nowLabel(),
+                sourceNote: 'Database-Grounded Assistant • Error',
+              },
+            ]);
+          }
+        })();
+        return;
+      }
+
       const reply = buildMockResponse(clean, event, role, liveStats, seatingInfo);
       const assistantMsg: ChatMessage = {
         id: `msg-a-${Date.now() + 1}`,

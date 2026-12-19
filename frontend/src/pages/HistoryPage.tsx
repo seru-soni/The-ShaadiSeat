@@ -1,31 +1,71 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { History as HistoryIcon } from 'lucide-react';
+import { isRemoteApiMode } from '../config/env';
 import { useAuth } from '../context/AuthContext';
 import { useEvents } from '../context/EventContext';
 import { DEMO_HISTORY } from '../data/sampleData';
+import { apiRequest } from '../services/apiClient';
+import type { HistoryRecord } from '../types/domain';
 import { EmptyState } from '../components/ui/EmptyState';
+import { ToastBanner } from '../components/ui/ToastBanner';
 
 export const HistoryPage: React.FC = () => {
   const { user } = useAuth();
   const { isEmptyDemo, toggleEmptyDemo } = useEvents();
   const isOrganizer = user?.role === 'organizer';
-  const records = isEmptyDemo
-    ? []
-    : DEMO_HISTORY.filter((r) => r.roleContext === user?.role);
+  const [remoteRecords, setRemoteRecords] = useState<HistoryRecord[]>([]);
+  const [loading, setLoading] = useState(isRemoteApiMode);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isRemoteApiMode || !user) return;
+    let active = true;
+    (async () => {
+      try {
+        setError(null);
+        const data = await apiRequest<HistoryRecord[]>('/history', { method: 'GET' });
+        if (active) setRemoteRecords(Array.isArray(data) ? data : []);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load event history.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const records = isRemoteApiMode
+    ? remoteRecords
+    : isEmptyDemo
+      ? []
+      : DEMO_HISTORY.filter((r) => r.roleContext === user?.role);
+
+  if (loading && isRemoteApiMode) {
+    return (
+      <div className="anim-page">
+        <div className="card empty-state">
+          <p className="subtle-meta">Loading history from backend…</p>
+        </div>
+      </div>
+    );
+  }
 
   if (records.length === 0) {
     return (
-      <div className="anim-page">
+      <div className="anim-page page-stack">
+        {error && <ToastBanner tone="error" message={error} onDismiss={() => setError(null)} />}
         <EmptyState
           icon={<HistoryIcon size={24} />}
           title={isOrganizer ? 'No managed event history yet' : 'No attended events yet'}
           description={
             isOrganizer
-              ? 'Past events, guest totals, and seating plan versions will appear here.'
-              : 'Previously attended weddings and table assignments will appear here.'
+              ? 'Events, guest totals, and seating plan versions will appear here.'
+              : 'Invited wedding events and published table assignments will appear here.'
           }
           action={
-            isEmptyDemo ? (
+            !isRemoteApiMode && isEmptyDemo ? (
               <button type="button" className="btn btn-primary btn-sm" onClick={toggleEmptyDemo}>
                 Load Sample Events
               </button>
@@ -43,11 +83,13 @@ export const HistoryPage: React.FC = () => {
           <h1 className="page-title">History</h1>
           <p className="section-subtitle">
             {isOrganizer
-              ? 'Previously managed wedding events and seating plan summaries.'
-              : 'Past wedding celebrations and your seating assignments.'}
+              ? 'Managed wedding events, guest counts, and seating plan summaries.'
+              : 'Wedding celebrations and your published seating assignments.'}
           </p>
         </div>
       </header>
+
+      {error && <ToastBanner tone="error" message={error} onDismiss={() => setError(null)} />}
 
       <section className="card">
         <div className="list-stack">
@@ -82,7 +124,9 @@ export const HistoryPage: React.FC = () => {
       </section>
 
       <p className="dev-footnote">
-        Sample archive records · Full audit trail and reports arrive in Phase 8.
+        {isRemoteApiMode
+          ? 'Live event history and audit summaries from backend database.'
+          : 'Sample archive records (local demo mode).'}
       </p>
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { isAwsMode, isLocalBackendMode } from '../config/env';
+import { isAwsMode, isJwtApiMode, isLocalBackendMode } from '../config/env';
 import { DEMO_USERS } from '../data/sampleData';
 import { apiRequest, setActiveDevUser } from '../services/apiClient';
 import {
@@ -10,6 +10,13 @@ import {
   signOutCognito,
   subscribeAuthExpired,
 } from '../services/cognitoClient';
+import {
+  ensureValidJwtSession,
+  hasStoredJwtSession,
+  signInWithJwt,
+  signOutJwt,
+  subscribeJwtAuthExpired,
+} from '../services/jwtAuthClient';
 import { hydrateUserProfile, saveProfileUpdate } from '../services/profileService';
 import { validateProfileInput } from '../services/validation';
 import type { ProfileUpdateInput, User, UserRole } from '../types/domain';
@@ -58,7 +65,7 @@ function normalizeApiProfile(raw: Partial<User>, fallbackSub: string, fallbackEm
 }
 
 function readInitialLocalUser(): User | null {
-  if (isAwsMode) return null;
+  if (isAwsMode || isJwtApiMode) return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
@@ -88,22 +95,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return initial;
   });
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(
-    () => isAwsMode && hasStoredCognitoSession(),
+    () => (isAwsMode && hasStoredCognitoSession()) || (isJwtApiMode && hasStoredJwtSession()),
   );
 
   // Immediately clear user state if any authenticated API call encounters an unrecoverable 401.
   useEffect(() => {
-    if (!isAwsMode) return;
-    return subscribeAuthExpired(() => {
-      setUser(null);
-      setIsAuthLoading(false);
-    });
+    if (isJwtApiMode) {
+      return subscribeJwtAuthExpired(() => {
+        setUser(null);
+        setIsAuthLoading(false);
+      });
+    }
+    if (isAwsMode) {
+      return subscribeAuthExpired(() => {
+        setUser(null);
+        setIsAuthLoading(false);
+      });
+    }
+    return undefined;
   }, []);
 
-  // Restore or refresh active Cognito session on page load in AWS mode.
+  // Restore or refresh active JWT or Cognito session on page load.
   useEffect(() => {
-    if (!isAwsMode) return;
-    if (!hasStoredCognitoSession()) return;
+    if (isJwtApiMode) {
+      if (!hasStoredJwtSession()) return;
+      let active = true;
+      (async () => {
+        const session = await ensureValidJwtSession();
+        if (!active) return;
+        if (!session) {
+          signOutJwt();
+          setUser(null);
+          setIsAuthLoading(false);
+          return;
+        }
+        try {
+          const profile = await apiRequest<Partial<User>>('/auth/me', { method: 'GET' });
+          if (active) {
+            setUser(normalizeApiProfile(profile, session.sub, session.email, session.role));
+          }
+        } catch {
+          if (active) {
+            signOutJwt();
+            setUser(null);
+          }
+        } finally {
+          if (active) setIsAuthLoading(false);
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!isAwsMode || !hasStoredCognitoSession()) return;
     let active = true;
     (async () => {
       const session = await ensureValidCognitoSession();
@@ -138,10 +183,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setActiveDevUser(next ? { sub: next.id, email: next.email, role: next.role } : null);
     }
     setUser(next);
-    if (isAwsMode) return;
+    if (isAwsMode || isJwtApiMode) return;
     try {
       if (next) {
-        // Store only non-sensitive session identity (never passwords).
         const { id, role, email } = next;
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ id, role, email }));
       } else {
@@ -160,6 +204,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (password.trim().length < 6) {
         return { ok: false, error: 'Password must be at least 6 characters.' };
+      }
+
+      if (isJwtApiMode) {
+        try {
+          const { session, user: profile } = await signInWithJwt(trimmedEmail, password);
+          setUser(normalizeApiProfile(profile, session.sub, session.email, session.role));
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : 'Sign-in failed.' };
+        }
       }
 
       if (isAwsMode) {
@@ -189,7 +243,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginAsDemo = useCallback(
     (role: UserRole) => {
-      if (isAwsMode) return; // Disabled in AWS mode.
+      if (isAwsMode || isJwtApiMode) return;
       persistLocalSession(hydrateUserProfile(DEMO_USERS[role]));
     },
     [persistLocalSession],
@@ -197,10 +251,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const activateInvitation = useCallback(
     (token: string, fullName: string, password: string): AuthResult => {
-      if (isAwsMode) {
+      if (isAwsMode || isJwtApiMode) {
         return {
           ok: false,
-          error: 'In AWS mode, please open your unique invitation link (/invite/...) or sign in with your Cognito account.',
+          error: 'Please open your unique invitation link (/invite/...) or sign in with your registered account.',
         };
       }
       if (token.trim().length < 6) {
@@ -228,6 +282,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!email.trim() || !email.includes('@')) {
       return { ok: false, error: 'Enter the email address associated with your account.' };
     }
+    if (isJwtApiMode) {
+      return {
+        ok: false,
+        error: 'Password reset email delivery is not configured on self-hosted JWT mode. Contact your event organizer.',
+      };
+    }
     if (isAwsMode) {
       try {
         await requestCognitoPasswordReset(email);
@@ -247,7 +307,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { ok: false, error: 'Please review the highlighted fields.', fieldErrors };
       }
       try {
-        if (isAwsMode) {
+        if (isAwsMode || isJwtApiMode || isLocalBackendMode) {
           const saved = await apiRequest<Partial<User>>('/profile', {
             method: 'PUT',
             body: JSON.stringify({
@@ -270,13 +330,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const switchDemoRole = useCallback(
     (role: UserRole) => {
-      if (isAwsMode) return; // Disabled in AWS mode.
+      if (isAwsMode || isJwtApiMode) return;
       persistLocalSession(hydrateUserProfile(DEMO_USERS[role]));
     },
     [persistLocalSession],
   );
 
   const logout = useCallback(() => {
+    if (isJwtApiMode) {
+      signOutJwt();
+      setUser(null);
+      return;
+    }
     if (isAwsMode) {
       signOutCognito();
       setUser(null);
@@ -290,7 +355,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       user,
       isAuthenticated: Boolean(user),
       isAuthLoading,
-      isDemoMode: !isAwsMode,
+      isDemoMode: !isAwsMode && !isJwtApiMode,
       login,
       loginAsDemo,
       activateInvitation,

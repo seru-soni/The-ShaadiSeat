@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { isRemoteApiMode } from '../../config/env';
 import type { EventFormInput, EventType, WeddingEvent, WeddingGroup } from '../../types/domain';
 import { validateEventInput, type FieldErrors } from '../../services/validation';
 import { Modal } from '../ui/Modal';
@@ -152,7 +153,9 @@ const EventFormModalInner: React.FC<Omit<EventFormModalProps, 'isOpen'>> = ({
       ? 'Updating couple names syncs across linked functions in the same wedding.'
       : mode === 'add-function'
         ? 'This function shares the couple and wedding group with its sibling events.'
-        : 'Saved locally in development storage (Phase 6 connects DynamoDB).';
+        : isRemoteApiMode
+          ? 'Saved to the configured backend database.'
+          : 'Saved locally in browser demo storage.';
 
   return (
     <Modal

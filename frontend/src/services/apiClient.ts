@@ -1,4 +1,4 @@
-import { APP_ENV, isAwsMode, isLocalBackendMode } from '../config/env';
+import { APP_ENV, isAwsMode, isJwtApiMode, isLocalBackendMode } from '../config/env';
 import type { UserRole } from '../types/domain';
 import {
   ensureValidIdToken,
@@ -6,6 +6,12 @@ import {
   refreshCognitoSession,
   signOutCognito,
 } from './cognitoClient';
+import {
+  ensureValidJwtAccessToken,
+  notifyJwtAuthExpired,
+  refreshJwtSession,
+  signOutJwt,
+} from './jwtAuthClient';
 
 export interface DevBypassUser {
   sub: string;
@@ -23,10 +29,10 @@ let activeDevUser: DevBypassUser = DEFAULT_DEV_USER;
 
 /**
  * Updates the X-Dev-User-* identity headers used strictly in `local_backend` dev mode.
- * Ignored outside development builds or when AWS Cognito mode is active.
+ * Ignored outside development builds or when JWT/AWS Cognito modes are active.
  */
 export function setActiveDevUser(user: DevBypassUser | null): void {
-  if (!isLocalBackendMode || isAwsMode) return;
+  if (!isLocalBackendMode || isAwsMode || isJwtApiMode) return;
   activeDevUser = user ?? DEFAULT_DEV_USER;
 }
 
@@ -84,29 +90,33 @@ export async function apiRequest<T>(
   includeAuth = true,
 ): Promise<T> {
   // Development-only local backend mode (`AUTH_MODE=dev_bypass`). Never active in prod builds.
-  if (isLocalBackendMode && !isAwsMode) {
+  if (isLocalBackendMode && !isAwsMode && !isJwtApiMode) {
     let res: Response;
     try {
       res = await performFetch(path, options, null, includeAuth);
     } catch {
-      throw new ApiError(0, 'Unable to reach the local backend server. Verify FastAPI is running on port 8009.');
+      throw new ApiError(0, 'Unable to reach the local backend server.');
     }
     if (!res.ok) {
       throw new ApiError(res.status, await parseErrorMessage(res));
     }
-    if (res.status === 204) {
-      return undefined as T;
-    }
+    if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
 
   let token: string | null = null;
+  const usingJwt = isJwtApiMode && !isAwsMode;
 
   if (includeAuth) {
-    token = await ensureValidIdToken();
+    token = usingJwt ? await ensureValidJwtAccessToken() : await ensureValidIdToken();
     if (!token) {
-      signOutCognito();
-      notifyAuthExpired();
+      if (usingJwt) {
+        signOutJwt();
+        notifyJwtAuthExpired();
+      } else {
+        signOutCognito();
+        notifyAuthExpired();
+      }
       throw new ApiError(401, 'Your session has expired. Please sign in again.');
     }
   }
@@ -118,29 +128,32 @@ export async function apiRequest<T>(
     throw new ApiError(0, 'Unable to reach the server. Please check your connection and try again.');
   }
 
-  // If the backend rejects the token with 401, attempt one transparent refresh & retry.
   if (includeAuth && res.status === 401) {
-    const refreshed = await refreshCognitoSession();
-    if (refreshed?.idToken) {
+    const refreshedToken = usingJwt
+      ? (await refreshJwtSession())?.accessToken
+      : (await refreshCognitoSession())?.idToken;
+    if (refreshedToken) {
       try {
-        res = await performFetch(path, options, refreshed.idToken, false);
+        res = await performFetch(path, options, refreshedToken, false);
       } catch {
         throw new ApiError(0, 'Unable to reach the server after refreshing your session.');
       }
     }
-    if (!refreshed?.idToken || res.status === 401) {
-      signOutCognito();
-      notifyAuthExpired();
+    if (!refreshedToken || res.status === 401) {
+      if (usingJwt) {
+        signOutJwt();
+        notifyJwtAuthExpired();
+      } else {
+        signOutCognito();
+        notifyAuthExpired();
+      }
       throw new ApiError(401, 'Your session has expired. Please sign in again.');
     }
   }
 
   if (!res.ok) {
-    const message = await parseErrorMessage(res);
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, await parseErrorMessage(res));
   }
-  if (res.status === 204) {
-    return undefined as T;
-  }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

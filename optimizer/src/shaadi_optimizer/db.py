@@ -411,6 +411,52 @@ class DynamoRepository:
             "publishedAt": published["publishedAt"],
         }
 
+    # -------------------- Self-Hosted JWT Auth Accounts --------------------
+    def get_auth_user_by_email(self, email: str) -> dict[str, Any] | None:
+        clean_email = email.strip().lower()
+        if not clean_email:
+            return None
+        res = self.table.get_item(Key={"PK": f"AUTH#{clean_email}", "SK": "META"})
+        item = res.get("Item")
+        return _strip_keys(item) if item else None
+
+    def create_auth_user(self, record: dict[str, Any]) -> dict[str, Any]:
+        clean_email = str(record["email"]).strip().lower()
+        item = {
+            **record,
+            "email": clean_email,
+            "createdAt": record.get("createdAt") or utc_now_iso(),
+            "updatedAt": utc_now_iso(),
+            "PK": f"AUTH#{clean_email}",
+            "SK": "META",
+            "GSI2PK": f"EMAIL#{clean_email}",
+            "GSI2SK": "AUTH",
+            "entityType": "AUTH_USER",
+        }
+        self.table.put_item(Item=_to_dynamo(item))
+        clean = _strip_keys(item)
+        clean.pop("passwordHash", None)
+        return clean
+
+    # -------------------- Audit Trail --------------------
+    def put_audit_log(self, event_id: str, entry: dict[str, Any]) -> dict[str, Any]:
+        ts = entry.get("createdAt") or utc_now_iso()
+        eid = entry["id"]
+        item = {
+            **entry,
+            "eventId": event_id,
+            "createdAt": ts,
+            "PK": f"EVT#{event_id}",
+            "SK": f"AUDIT#{ts}#{eid}",
+            "entityType": "AUDIT",
+        }
+        self.table.put_item(Item=_to_dynamo(item))
+        return _strip_keys(item)
+
+    def list_audit_logs(self, event_id: str) -> list[dict[str, Any]]:
+        items = [_strip_keys(i) for i in self._raw_query(event_id, "AUDIT#")]
+        return sorted(items, key=lambda x: str(x.get("createdAt") or ""), reverse=True)
+
 
 def ensure_local_table(settings: Settings) -> None:
     """Utility to create `shaadiseat-app` + 3 GSIs on DynamoDB Local."""

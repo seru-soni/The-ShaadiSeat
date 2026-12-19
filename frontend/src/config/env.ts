@@ -1,4 +1,4 @@
-export type DataMode = 'local' | 'local_backend' | 'aws';
+export type DataMode = 'local' | 'local_backend' | 'api' | 'aws';
 
 export const APP_ENV = {
   dataMode: ((import.meta.env.VITE_DATA_MODE as string | undefined) || 'local') as DataMode,
@@ -10,6 +10,12 @@ export const APP_ENV = {
   cognitoUserPoolId: (import.meta.env.VITE_COGNITO_USER_POOL_ID as string | undefined) || '',
   cognitoClientId: (import.meta.env.VITE_COGNITO_CLIENT_ID as string | undefined) || '',
 };
+
+/**
+ * Self-hosted JWT production mode (password-hash + signed HS256 JWT on FastAPI,
+ * works with MongoDB Atlas or DynamoDB with zero AWS Cognito requirement).
+ */
+export const isJwtApiMode = APP_ENV.dataMode === 'api';
 
 /**
  * Production AWS mode (Cognito JWT + DynamoDB-backed FastAPI).
@@ -26,6 +32,6 @@ export const isLocalBackendMode =
   import.meta.env.DEV && APP_ENV.dataMode === 'local_backend';
 
 /**
- * True when domain contexts (Event, Guest, Seating) fetch/persist against the FastAPI backend.
+ * True when domain contexts (Event, Guest, Seating, History, Assistant) talk to FastAPI.
  */
-export const isRemoteApiMode = isAwsMode || isLocalBackendMode;
+export const isRemoteApiMode = isJwtApiMode || isAwsMode || isLocalBackendMode;

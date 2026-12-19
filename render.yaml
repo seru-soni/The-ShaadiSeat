@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: shaadiseat-api
+    runtime: docker
+    plan: free
+    rootDir: optimizer
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: AUTH_MODE
+        value: jwt
+      - key: DB_BACKEND
+        value: mongodb
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: shaadiseat
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_ISSUER
+        value: shaadiseat-api
+      - key: ALLOW_ORGANIZER_SIGNUP
+        value: "false"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: OPTIMIZER_MAX_WORKERS
+        value: "2"
+      - key: OPTIMIZER_DEFAULT_TIME_SECONDS
+        value: "15"
+      - key: RATE_LIMIT_SOLVE_PER_MIN
+        value: "10"
+      - key: RATE_LIMIT_AUTH_PER_MIN
+        value: "20"

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Camera, Loader2, Lock, Save, Trash2 } from 'lucide-react';
+import { isRemoteApiMode } from '../config/env';
 import { useAuth } from '../context/AuthContext';
 import type { ProfileUpdateInput, User } from '../types/domain';
 import { ToastBanner } from '../components/ui/ToastBanner';
@@ -82,7 +83,9 @@ const ProfileEditor: React.FC<{
     }
     setFeedback({
       tone: 'success',
-      message: 'Profile updated in local development storage. Changes persist across refreshes.',
+      message: isRemoteApiMode
+        ? 'Profile saved to the backend database.'
+        : 'Profile updated in local development storage. Changes persist across refreshes.',
     });
   };
 
@@ -333,8 +336,9 @@ const ProfileEditor: React.FC<{
               <h3 className="card-title" style={{ fontSize: '1.1rem' }}>Security &amp; Password</h3>
             </div>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-              Role (<strong>{user.role}</strong>) and password credentials are protected server-side.
-              Secure password updates will be enabled once Amazon Cognito is connected in Phase 6.
+              Role (<strong>{user.role}</strong>) and password credentials are protected server-side
+              using salted hashing and signed tokens. Contact your administrator or host for account
+              changes.
             </p>
             {user.updatedAt && (
               <p className="subtle-meta" style={{ marginTop: '0.5rem' }}>
@@ -346,7 +350,9 @@ const ProfileEditor: React.FC<{
       </form>
 
       <p className="dev-footnote">
-        Saved in local browser storage only — passwords are never stored here.
+        {isRemoteApiMode
+          ? 'Profiles persist in the backend database (profile photos limited to 60 KB). Passwords are never exposed.'
+          : 'Saved in local browser storage only — passwords are never stored here.'}
       </p>
     </div>
   );

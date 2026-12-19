@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, Play, Search, Send } from 'lucide-react';
+import { isRemoteApiMode } from '../../config/env';
 import type { EventGuest, SeatingPlan, SeatingRule, VenueLayout, WeddingEvent } from '../../types/domain';
 import type { OptimizerHealth } from '../../services/optimizerClient';
 import { ToastBanner } from '../ui/ToastBanner';
@@ -223,8 +224,14 @@ export const SeatingWorkspace: React.FC<SeatingWorkspaceProps> = ({
       {!health?.reachable && (
         <div className="feedback-banner feedback-warning">
           <span>
-            Python OR-Tools service not detected at <code>/api/optimizer</code>. Start it locally:{' '}
-            <code>cd optimizer &amp;&amp; .venv/bin/uvicorn shaadi_optimizer.api:app --port 8008</code>
+            {isRemoteApiMode ? (
+              'Seating optimizer service is currently unreachable. Verify the backend API is running and try again.'
+            ) : (
+              <>
+                Python OR-Tools service not detected at <code>/api/optimizer</code>. Start it locally:{' '}
+                <code>cd optimizer &amp;&amp; .venv/bin/uvicorn shaadi_optimizer.api:app --port 8009</code>
+              </>
+            )}
           </span>
         </div>
       )}
